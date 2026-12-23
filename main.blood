@@ -1,0 +1,173 @@
+namespace bloodfmt
+
+const USAGE: str = "bloodfmt: format Blood source so people can read it
+
+usage: bloodfmt [--check | --stdout] [PATH...]
+
+  PATH       a .blood file, or a folder to search for .blood files
+  (no PATH)  read source from stdin, write the result to stdout
+  --check    change nothing; list files that need formatting and exit 1
+  --stdout   print the result instead of rewriting the file
+  -h --help  show this text
+
+Only blanks, indentation and empty lines change. Tokens and line breaks stay.
+"
+
+/// What one run was asked to do.
+priv struct Job {
+    check: bool = false
+    stdout: bool = false
+    help: bool = false
+    paths: Vec<str>
+}
+
+/// Totals for the summary line and the exit status.
+@derive(Copy)
+priv struct Tally {
+    seen: u64 = 0
+    changed: u64 = 0
+    failed: u64 = 0
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let job = Job { paths: [] }
+    for arg in std.os.args() {
+        if arg == "--check" {
+            job.check = true
+        } else if arg == "--stdout" {
+            job.stdout = true
+        } else if arg == "-h" || arg == "--help" {
+            job.help = true
+        } else if arg.starts_with("-") && arg != "-" {
+            std.sys.Stdio.eprintln("bloodfmt: unknown option $arg")
+            return 2
+        } else {
+            job.paths.push(arg.clone())
+        }
+    }
+    if job.help {
+        return report(USAGE)
+    }
+    if job.paths.len() == 0 || (job.paths.len() == 1 && job.paths[0] == "-") {
+        return run_stdin(job.check)
+    }
+
+    let files: Vec<str> = []
+    for path in job.paths {
+        collect(path, mut files)
+    }
+    let tally = Tally {}
+    for file in files {
+        run_file(file, job, mut tally)
+    }
+    if !job.stdout {
+        let verb = if job.check { "need formatting" } else { "formatted" }
+        std.sys.Stdio.eprintln("bloodfmt: ${tally.seen} checked, ${tally.changed} $verb, ${tally.failed} failed")
+    }
+    if tally.failed > 0 {
+        return 2
+    }
+    if job.check && tally.changed > 0 {
+        return 1
+    }
+    0
+}
+
+priv fn report(text: str) -> u8 needs { std.sys.Stdio } {
+    try {
+        std.sys.Stdio.write_out(text)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 2
+    }
+}
+
+priv fn run_stdin(check: bool) -> u8 needs { std.sys.Stdio } {
+    try {
+        let src = std.bytes.Bytes.new()
+        while std.sys.Stdio.read_in(mut src)? > 0 {}
+        let out = format(src)
+        if !same_tokens(src, out) {
+            std.sys.Stdio.eprintln("bloodfmt: <stdin>: formatting would change the code; left as is")
+            return 2
+        }
+        if check {
+            return if same_bytes(src, out) { 0 } else { 1 }
+        }
+        std.sys.Stdio.write_out(out)?
+        0
+    } catch {
+        std.sys.IoError { .. } => 2
+    }
+}
+
+/// Adds `path` to `files`, or every `.blood` file under it when it is a
+/// folder. Hidden folders are skipped: `.blood/` holds the compiler's store.
+priv fn collect(path: str, mut files: Vec<str>) needs { std.sys.Fs } {
+    let entries = try {
+        std.sys.Fs.list(path)?
+    } catch {
+        std.sys.IoError { .. } => {
+            files.push(path.clone())
+            return
+        }
+    }
+    let names: Vec<str> = []
+    for entry in entries {
+        if entry.name.starts_with(".") {
+            // Hidden: skip.
+        } else if entry.kind is .Dir {
+            collect(std.path.join(path, entry.name), mut files)
+        } else if entry.kind is .File && entry.name.ends_with(".blood") {
+            names.push(std.path.join(path, entry.name))
+        }
+    }
+    names.sort()
+    for name in names {
+        files.push(name.clone())
+    }
+}
+
+priv fn run_file(path: str, job: Job, mut tally: Tally) needs { std.sys.Fs, std.sys.Stdio } {
+    tally.seen += 1
+    try {
+        let src = std.sys.Fs.read(path)?
+        let out = format(src)
+        if !same_tokens(src, out) {
+            std.sys.Stdio.eprintln("bloodfmt: $path: formatting would change the code; left as is")
+            tally.failed += 1
+            return
+        }
+        if job.stdout {
+            std.sys.Stdio.write_out(out)?
+            return
+        }
+        if same_bytes(src, out) {
+            return
+        }
+        tally.changed += 1
+        if job.check {
+            std.sys.Stdio.eprintln("would format $path")
+        } else {
+            std.sys.Fs.write(path, std.bytes.Bytes.into_vec(move out))?
+            std.sys.Stdio.eprintln("formatted $path")
+        }
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.eprintln("bloodfmt: $path: cannot read or write")
+            tally.failed += 1
+        }
+    }
+}
+
+priv fn same_bytes(a: [u8], b: [u8]) -> bool {
+    if a.len() != b.len() {
+        return false
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false
+        }
+    }
+    true
+}

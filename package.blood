@@ -1,0 +1,5 @@
+Package {
+    name: "bloodfmt"
+    version: "0.1.0"
+    entry: "bloodfmt.main"
+}

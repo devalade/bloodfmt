@@ -1,0 +1,300 @@
+namespace bloodfmt
+
+/// An open bracket: `inner` is the indent of the lines inside it, `outer` the
+/// indent of the line that closes it. A `hanging` bracket has code after it on
+/// its own line, as in `((a == b)`, so the lines inside it are one expression.
+@derive(Copy)
+priv struct Frame {
+    inner: u64
+    outer: u64
+    hanging: bool
+}
+
+const INDENT: u64 = 4
+
+/// How a line relates to the statement above it.
+@derive(Copy, Eq)
+priv enum Carry {
+    /// It starts something new.
+    No,
+    /// It carries on, as a `.method()` chain or an `else` does.
+    Yes,
+    /// It carries on with a leading operator or a `needs`/`fails` clause.
+    Led,
+}
+
+/// Formats Blood source. Only blanks, indentation and empty lines change:
+/// every token stays as written and stays on its own line, because Blood ends
+/// a statement at a line break.
+pub fn format(src: [u8]) -> std.bytes.Bytes {
+    let toks = lex(src)
+    let out = std.bytes.Bytes.with_capacity(src.len() + 64)
+    let frames: Vec<Frame> = []
+    let a: u64 = 0
+    let dangling = Carry.No
+    let deep = false
+    let after_open = false
+    let above: u64 = 0
+    while a < toks.len() {
+        let b = line_end(toks, a)
+        let first = toks[a]
+        if a > 0 && first.newlines > 1 && !after_open && !closes(first.kind) {
+            out.push_byte('\n')
+        }
+
+        // Closers at the start of a line take the indent of the line that opened them.
+        let indent: u64 = 0
+        let carry = Carry.No
+        let lead = a
+        if closes(first.kind) {
+            while lead < b && closes(toks[lead].kind) {
+                indent = pop_outer(mut frames)
+                lead += 1
+            }
+        } else {
+            indent = top_inner(frames)
+            carry = continues(src, toks, a, b, above, hanging(frames))
+            if carry is .No {
+                // The line above ended in `=`, `=>` or an operator. A line
+                // that then leads with an operator of its own goes one deeper.
+                carry = dangling
+                deep = dangling is .Yes
+            } else if deep {
+                indent += 1
+            }
+            if carry is .No {
+                deep = false
+            } else {
+                indent += 1
+            }
+        }
+        let base = indent
+        push_blanks(mut out, indent * INDENT)
+
+        let last = last_code(toks, a, b)
+        let low = frames.len()
+        let prev_binary = false
+        let in_pipes = false
+        for j in a..b {
+            let t = toks[j]
+            let binary = false
+            if t.kind is .Pipe && in_pipes {
+                in_pipes = false
+            } else if j > a && value_end(toks[j - 1].kind) {
+                binary = (t.kind is .Binary | .Pipe) && even_spacing(toks, j, b)
+            } else if t.kind is .Pipe {
+                in_pipes = true
+            }
+            if j > a {
+                push_blanks(mut out, gap(toks[j - 1], t, prev_binary, binary))
+            }
+            out.push_bytes(src[t.start..t.end])
+            if t.kind is .OpenBrace && j == last && carry is .Led && base == indent {
+                // `if a` / `&& b {`: the block belongs to the statement, not to this line.
+                frames.push(Frame { inner: indent, outer: indent - 1, hanging: false })
+            } else if opens(t.kind) {
+                frames.push(Frame { inner: base + 1, outer: base, hanging: t.kind is .Open && j < last })
+            } else if j >= lead && closes(t.kind) {
+                let outer = pop_outer(mut frames)
+                if outer < base {
+                    base = outer
+                }
+                if frames.len() < low {
+                    low = frames.len()
+                }
+            }
+            prev_binary = binary
+        }
+        out.push_byte('\n')
+
+        if last < b {
+            let k = toks[last].kind
+            after_open = opens(k)
+            dangling = if frames.len() != low {
+                .No
+            } else if k is .Binary | .Pipe {
+                // `if a &&` / `b {`: a block opened on the next line belongs to the statement.
+                .Led
+            } else if k is .Assign | .Dot {
+                if carry is .Led { .Led } else { .Yes }
+            } else {
+                .No
+            }
+            if carry is .No {
+                above = first.spaces
+            }
+        } else {
+            after_open = false
+        }
+        a = b
+    }
+    out
+}
+
+/// True when both sources hold the same tokens on the same lines, so the
+/// compiler reads them the same way.
+pub fn same_tokens(left: [u8], right: [u8]) -> bool {
+    let l = lex(left)
+    let r = lex(right)
+    if l.len() != r.len() {
+        return false
+    }
+    for i in 0..l.len() {
+        let x = l[i]
+        let y = r[i]
+        if x.end - x.start != y.end - y.start || (i > 0 && (x.newlines > 0) != (y.newlines > 0)) {
+            return false
+        }
+        for k in 0..(x.end - x.start) {
+            if left[x.start + k] != right[y.start + k] {
+                return false
+            }
+        }
+    }
+    true
+}
+
+priv fn opens(k: Kind) -> bool {
+    k is .Open | .OpenBrace
+}
+
+priv fn closes(k: Kind) -> bool {
+    k is .Close | .CloseBrace
+}
+
+/// True for a token that can end an operand, so an operator after it is binary.
+priv fn value_end(k: Kind) -> bool {
+    k is .Word | .Number | .Text | .Close | .CloseBrace | .Query
+}
+
+priv fn push_blanks(mut out: std.bytes.Bytes, count: u64) {
+    for i in 0..count {
+        out.push_byte(' ')
+    }
+}
+
+priv fn hanging(frames: Vec<Frame>) -> bool {
+    frames.len() > 0 && frames[frames.len() - 1].hanging
+}
+
+priv fn top_inner(frames: Vec<Frame>) -> u64 {
+    if frames.len() == 0 {
+        return 0
+    }
+    frames[frames.len() - 1].inner
+}
+
+priv fn pop_outer(mut frames: Vec<Frame>) -> u64 {
+    if frames.len() == 0 {
+        return 0
+    }
+    let outer = frames[frames.len() - 1].outer
+    frames.truncate(frames.len() - 1)
+    outer
+}
+
+/// The index after the last token on the line that starts at `a`.
+priv fn line_end(toks: Vec<Token>, a: u64) -> u64 {
+    let b = a + 1
+    while b < toks.len() && toks[b].newlines == 0 {
+        b += 1
+    }
+    b
+}
+
+/// The last token in `a..b` that is not a comment, or `b` when there is none.
+priv fn last_code(toks: Vec<Token>, a: u64, b: u64) -> u64 {
+    let k = b
+    while k > a {
+        if !(toks[k - 1].kind is .Comment) {
+            return k - 1
+        }
+        k -= 1
+    }
+    b
+}
+
+/// True when the operator at `j` has blanks on both sides or on neither.
+/// `a -b` and `|x| x` stay as written: Blood reads `-x` and `|x|` written
+/// against the operand as the start of something new.
+priv fn even_spacing(toks: Vec<Token>, j: u64, b: u64) -> bool {
+    let before = toks[j].spaces > 0
+    let after = if j + 1 < b { toks[j + 1].spaces > 0 } else { true }
+    before == after
+}
+
+/// Says whether the line `a..b` carries on the statement above it. `above`
+/// is how far the last line that started a statement was indented in the
+/// source, and `hung` says the line sits in a hanging bracket, which already
+/// sets it apart.
+priv fn continues(src: [u8], toks: Vec<Token>, a: u64, b: u64, above: u64, hung: bool) -> Carry {
+    let first = toks[a]
+    if a + 1 >= b {
+        return .No
+    }
+    let next = toks[a + 1]
+    if first.kind is .Clause {
+        // `needs { S }` is a clause; `needs: []` is a field with that name.
+        return if next.kind is .Colon | .Assign | .Sep | .Dot | .Close { .No } else { .Led }
+    }
+    if hung {
+        return .No
+    }
+    if text_is(src, first.start, first.end, "else") || text_is(src, first.start, first.end, "catch") {
+        // `} else` on a new line: follow the writer, who indents it when the
+        // `if` is the value of a `let`.
+        return if first.spaces > above { .Yes } else { .No }
+    }
+    if text_is(src, first.start, first.end, "is") {
+        return .Led
+    }
+    if first.kind is .Assign {
+        return .Led
+    }
+    if first.kind is .Binary {
+        // `|| -> T { .. }` and `|| { .. }` are closures with no parameters.
+        let closure = text_is(src, first.start, first.end, "||") && (next.kind is .Assign | .OpenBrace)
+        return if next.spaces > 0 && !closure { .Led } else { .No }
+    }
+    if first.kind is .Pipe {
+        // `| .B` can add a pattern (kept level) or an operand (indented): follow the writer.
+        return if next.spaces > 0 && first.spaces > above { .Led } else { .No }
+    }
+    if first.kind is .Dot && next.spaces == 0 {
+        // `.method()` carries on a chain; `.Variant` is a value of its own.
+        let c = src[next.start]
+        let chained = next.kind is .Number || (next.kind is .Word && ((c >= 'a' && c <= 'z') || c == '_'))
+        return if chained { .Yes } else { .No }
+    }
+    .No
+}
+
+/// How many blanks go between `p` and `c` on one line.
+priv fn gap(p: Token, c: Token, p_binary: bool, c_binary: bool) -> u64 {
+    let kept: u64 = if c.spaces > 0 { 1 } else { 0 }
+    if c.kind is .Comment {
+        return if c.spaces > 0 { c.spaces } else { 1 }
+    }
+    if c.kind is .Sep | .Colon | .Close {
+        return 0
+    }
+    if p.kind is .Open | .At {
+        return 0
+    }
+    if c.kind is .CloseBrace {
+        return if p.kind is .OpenBrace { 0 } else { 1 }
+    }
+    if p.kind is .OpenBrace | .Sep | .Colon {
+        return 1
+    }
+    if p.kind is .Assign || c.kind is .Assign || p_binary || c_binary {
+        return 1
+    }
+    if c.kind is .OpenBrace {
+        return if p.kind is .Dot | .Other | .At { kept } else { 1 }
+    }
+    if p.kind is .CloseBrace && (c.kind is .Word | .Keyword | .Clause | .Number | .Text) {
+        return 1
+    }
+    kept
+}
