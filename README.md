@@ -128,3 +128,7 @@ To change a rule, add a test with the input and the output you want, then make i
 ## Status
 
 Blood is pre-alpha and its syntax still changes, so `bloodfmt` may need updates as the language moves. It has been run over 939 `.blood` files from the Blood repository with no failures, and a second run changes nothing.
+
+## License
+
+[MIT](LICENSE)
