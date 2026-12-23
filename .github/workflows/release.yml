@@ -1,4 +1,5 @@
-# Builds bloodfmt for each platform and publishes a GitHub release.
+# Builds bloodfmt for Linux and publishes a GitHub release.
+# The macOS download is added afterwards with tools/release-macos.sh.
 # Runs when a version tag is pushed:  git tag v0.1.0 && git push origin v0.1.0
 name: release
 
@@ -19,10 +20,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { os: macos-latest, host: macos-arm64 }
           - { os: ubuntu-24.04, host: linux-x86_64 }
           - { os: ubuntu-24.04-arm, host: linux-arm64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -37,8 +38,8 @@ jobs:
 
       - name: Build
         run: |
-          # On Linux, build for any CPU of the architecture, not only recent ones.
-          if [ "$RUNNER_OS" = "Linux" ]; then export BLOOD_CPU=generic; fi
+          # Build for any CPU of the architecture, not only recent ones.
+          export BLOOD_CPU=generic
           blood build
           ./bloodfmt --check .
           test "$(./bloodfmt --version)" = "bloodfmt ${GITHUB_REF_NAME#v}"

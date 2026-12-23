@@ -201,7 +201,8 @@ blood build
 | `layout.blood` | Indentation and spacing rules, and the safety check. |
 | `main.blood` | The command line. |
 | `install.sh` | The installer. |
-| `.github/workflows/release.yml` | Builds the prebuilt downloads when a version tag is pushed. |
+| `.github/workflows/release.yml` | Builds the Linux downloads when a version tag is pushed. |
+| `tools/release-macos.sh` | Builds the macOS download and adds it to the release. |
 | `editors/` | Format-on-save plugins for Neovim and Vim. |
 | `fmt_tests.blood` | Tests. Each one is an input and the output it must give. |
 
@@ -215,7 +216,11 @@ Set the same version in `package.blood` and in `VERSION` in `main.blood`, commit
 git tag v0.1.0 && git push origin v0.1.0
 ```
 
-GitHub Actions tests and builds each platform and publishes the release with its checksums.
+GitHub Actions tests and builds the Linux downloads and publishes the release with its checksums. Then, on an Apple Silicon Mac with the tag checked out, add the macOS download:
+
+```sh
+tools/release-macos.sh v0.1.0
+```
 
 ## Status
 
