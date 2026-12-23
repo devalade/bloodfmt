@@ -23,11 +23,13 @@ priv enum Carry {
     Led,
 }
 
-/// Formats Blood source. Only blanks, indentation and empty lines change:
-/// every token stays as written and stays on its own line, because Blood ends
-/// a statement at a line break.
+/// Formats Blood source. Blanks, indentation and empty lines change, and
+/// `needs`/`fails` clauses move to lines of their own (see `split_clauses`).
+/// Every other token stays as written and stays on its own line, because
+/// Blood ends a statement at a line break.
 pub fn format(src: [u8]) -> std.bytes.Bytes {
     let toks = lex(src)
+    split_clauses(src, mut toks)
     let out = std.bytes.Bytes.with_capacity(src.len() + 64)
     let frames: Vec<Frame> = []
     let a: u64 = 0
@@ -131,11 +133,73 @@ pub fn format(src: [u8]) -> std.bytes.Bytes {
     out
 }
 
-/// True when both sources hold the same tokens on the same lines, so the
-/// compiler reads them the same way.
+/// Puts each `needs { .. }` and `fails { .. }` clause of a signature on a line
+/// of its own, and the `{` of the body on the line after the last clause:
+///
+///     pub fn load(path: str) -> str
+///         needs { std.sys.Fs }
+///         fails { std.sys.IoError }
+///     {
+///
+/// These are the only line breaks the formatter adds. Clauses inside `( )`
+/// or `[ ]` belong to a closure type and stay where they are.
+priv fn split_clauses(src: [u8], mut toks: Vec<Token>) {
+    let depth: u64 = 0
+    let i: u64 = 0
+    while i < toks.len() {
+        let t = toks[i]
+        if t.kind is .Open {
+            depth += 1
+        } else if t.kind is .Close && depth > 0 {
+            depth -= 1
+        } else if depth == 0 && i > 0 && is_effect_clause(src, toks, i) {
+            let after = clause_end(toks, i + 1)
+            if t.newlines == 0 {
+                toks[i].newlines = 1
+            }
+            if after < toks.len() && toks[after].kind is .OpenBrace && toks[after].newlines == 0 {
+                toks[after].newlines = 1
+            }
+        }
+        i += 1
+    }
+}
+
+/// True when the token at `i` is `needs` or `fails` with its `{` on the same line.
+priv fn is_effect_clause(src: [u8], toks: Vec<Token>, i: u64) -> bool {
+    let t = toks[i]
+    if !(t.kind is .Clause) || i + 1 >= toks.len() {
+        return false
+    }
+    let next = toks[i + 1]
+    next.kind is .OpenBrace && next.newlines == 0 && (text_is(src, t.start, t.end, "needs") || text_is(src, t.start, t.end, "fails"))
+}
+
+/// The index after the `}` that closes the `{` at `open`.
+priv fn clause_end(toks: Vec<Token>, open: u64) -> u64 {
+    let depth: u64 = 0
+    let k = open
+    while k < toks.len() {
+        if toks[k].kind is .OpenBrace {
+            depth += 1
+        } else if toks[k].kind is .CloseBrace {
+            depth -= 1
+            if depth == 0 {
+                return k + 1
+            }
+        }
+        k += 1
+    }
+    k
+}
+
+/// True when both sources hold the same tokens on the same lines once their
+/// clauses are split, so the compiler reads them the same way.
 pub fn same_tokens(left: [u8], right: [u8]) -> bool {
     let l = lex(left)
     let r = lex(right)
+    split_clauses(left, mut l)
+    split_clauses(right, mut r)
     if l.len() != r.len() {
         return false
     }

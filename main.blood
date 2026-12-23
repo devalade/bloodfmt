@@ -29,7 +29,9 @@ priv struct Tally {
     failed: u64 = 0
 }
 
-pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+pub fn main() -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.sys.Env }
+{
     let job = Job { paths: [] }
     for arg in std.os.args() {
         if arg == "--check" {
@@ -73,7 +75,9 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
     0
 }
 
-priv fn report(text: str) -> u8 needs { std.sys.Stdio } {
+priv fn report(text: str) -> u8
+    needs { std.sys.Stdio }
+{
     try {
         std.sys.Stdio.write_out(text)?
         0
@@ -82,7 +86,9 @@ priv fn report(text: str) -> u8 needs { std.sys.Stdio } {
     }
 }
 
-priv fn run_stdin(check: bool) -> u8 needs { std.sys.Stdio } {
+priv fn run_stdin(check: bool) -> u8
+    needs { std.sys.Stdio }
+{
     try {
         let src = std.bytes.Bytes.new()
         while std.sys.Stdio.read_in(mut src)? > 0 {}
@@ -103,7 +109,9 @@ priv fn run_stdin(check: bool) -> u8 needs { std.sys.Stdio } {
 
 /// Adds `path` to `files`, or every `.blood` file under it when it is a
 /// folder. Hidden folders are skipped: `.blood/` holds the compiler's store.
-priv fn collect(path: str, mut files: Vec<str>) needs { std.sys.Fs } {
+priv fn collect(path: str, mut files: Vec<str>)
+    needs { std.sys.Fs }
+{
     let entries = try {
         std.sys.Fs.list(path)?
     } catch {
@@ -128,7 +136,9 @@ priv fn collect(path: str, mut files: Vec<str>) needs { std.sys.Fs } {
     }
 }
 
-priv fn run_file(path: str, job: Job, mut tally: Tally) needs { std.sys.Fs, std.sys.Stdio } {
+priv fn run_file(path: str, job: Job, mut tally: Tally)
+    needs { std.sys.Fs, std.sys.Stdio }
+{
     tally.seen += 1
     try {
         let src = std.sys.Fs.read(path)?

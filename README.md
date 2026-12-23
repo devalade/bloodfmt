@@ -2,7 +2,7 @@
 
 A source formatter for the [Blood](https://github.com/anomalyco/blood) language, written in Blood.
 
-Blood has no `fmt` command yet. `bloodfmt` fixes indentation and spacing so the code is easy to read, and it never changes what the code means.
+Blood has no `fmt` command yet. `bloodfmt` fixes indentation and spacing and lays out `needs`/`fails` clauses so the code is easy to read, and it never changes what the code means.
 
 ```
 $ cat area.blood
@@ -81,15 +81,27 @@ Any editor that can pipe a buffer through a command can use `bloodfmt` with no a
 - **Indentation.** 4 spaces for each open `{`, `(` or `[`.
 - **Continuation lines.** One more level for a line that carries on the one above: a leading `&&`, `||` or `+`, a `.method()` chain, a `needs`/`fails` clause, or the line after a trailing `=` or `=>`.
 - **Spacing.** One space around binary operators, `=`, `->` and `=>`. One space after `,` and `:`. One space inside `{ }`. None inside `( )` and `[ ]`.
+- **`needs` and `fails` clauses.** Each one gets a line of its own, and the `{` of the body goes on the line after the last one:
+
+  ```blood
+  pub fn load(path: str) -> str
+      needs { std.sys.Fs }
+      fails { std.sys.IoError }
+  {
+      std.sys.Fs.read_text(path)?
+  }
+  ```
+
+  This applies to functions, service operations and layers. A function with no clauses keeps its `{` on the signature line.
 - **Clean-up.** Trailing blanks go. Several empty lines become one. Tabs become spaces, CRLF becomes LF, and the file ends with one newline.
 
 ## What it leaves alone
 
-`bloodfmt` only changes blanks, indentation and empty lines. Every token stays as written and stays on its own line.
+Apart from the `needs`/`fails` layout above, `bloodfmt` only changes blanks, indentation and empty lines. Every token stays as written and stays on its own line.
 
-That is on purpose. Blood ends a statement at a line break, and reads `-x` differently from `- x`. Moving code between lines could change the program. So `bloodfmt`:
+That is on purpose. Blood ends a statement at a line break, and reads `-x` differently from `- x`. Moving code between lines could change the program. The clause layout is the one exception, because Blood reads a signature the same way with those line breaks. So `bloodfmt`:
 
-- does not split long lines or join short ones,
+- does not split long lines or join short ones (clauses aside),
 - does not break a one-line block onto several lines,
 - does not add or remove `;`, commas or braces,
 - does not touch strings, character literals or comments.
@@ -100,12 +112,14 @@ A few spacing choices are also kept as you wrote them:
 - An operator with a blank on one side only, such as `a -b` or `|x| x + 1`.
 - Prefix operators: `-x`, `!ok`.
 - `else` or `|` at the start of a line: it is indented as a continuation only if you indented it.
+- `requires` and `ensures` clauses, and a `fails E` written without braces.
+- Clauses inside `( )`, which belong to a closure type.
 
 Lines you aligned by hand under an opening bracket get plain indentation.
 
 ## Safety check
 
-Before it writes a file, `bloodfmt` reads its own output again and compares it with the input. If the tokens or their line breaks differ, it writes nothing, reports the file, and exits 2. If you ever see this, please open an issue with the file.
+Before it writes a file, `bloodfmt` reads its own output again and compares it with the input. If the tokens differ, or any line break moved other than the clause layout, it writes nothing, reports the file, and exits 2. If you ever see this, please open an issue with the file.
 
 ## Develop
 

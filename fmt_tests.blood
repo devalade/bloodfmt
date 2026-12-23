@@ -55,7 +55,7 @@ test "continuation lines get one more level" {
     assert fmt("let x =\ncompute()\nnext()\n") == "let x =\n    compute()\nnext()\n"
     assert fmt("let ok = a\n&& b\n|| c\ndone()\n") == "let ok = a\n    && b\n    || c\ndone()\n"
     assert fmt("xs\n.filter { x => x.ok }\n.len()\n") == "xs\n    .filter { x => x.ok }\n    .len()\n"
-    assert fmt("fn f() -> u64\nneeds { S }\nfails { E } {\n1\n}\n") == "fn f() -> u64\n    needs { S }\n    fails { E } {\n    1\n}\n"
+    assert fmt("fn f() -> u64\nneeds { S }\nfails { E } {\n1\n}\n") == "fn f() -> u64\n    needs { S }\n    fails { E }\n{\n    1\n}\n"
     assert fmt("if a\n&& b\n&& c {\nx()\n}\ny()\n") == "if a\n    && b\n    && c {\n    x()\n}\ny()\n"
     assert fmt("let m = a\n    | b\n    | c\nS {\nneeds: [],\nfails: [],\n}\n") == "let m = a\n    | b\n    | c\nS {\n    needs: [],\n    fails: [],\n}\n"
     assert fmt("let c = if a { 1 }\n  else if b { 2 }\n  else {\n3\n}\nf(\na,\n|| -> u64 { 1 },\n)\n") == "let c = if a { 1 }\n    else if b { 2 }\n    else {\n        3\n    }\nf(\n    a,\n    || -> u64 { 1 },\n)\n"
@@ -98,4 +98,25 @@ test "else on its own line follows the writer, and hanging brackets add no level
     assert fmt("if a {\nx()\n}\nelse {\ny()\n}\n") == "if a {\n    x()\n}\nelse {\n    y()\n}\n"
     assert fmt("let m = ((a == b)\n& (c == d)).bits()\n") == "let m = ((a == b)\n    & (c == d)).bits()\n"
     assert fmt("match k {\n.A | .B\n| .C => 1,\n}\n") == "match k {\n    .A | .B\n    | .C => 1,\n}\n"
+}
+
+test "needs and fails clauses get lines of their own, with the body brace after them" {
+    assert fmt("pub fn f(x: u64) -> u64 needs { A, B } fails { E } {\nx\n}\n") == "pub fn f(x: u64) -> u64\n    needs { A, B }\n    fails { E }\n{\n    x\n}\n"
+    assert fmt("fn g() needs { S } { S.go() }\n") == "fn g()\n    needs { S }\n{ S.go() }\n"
+    assert fmt("service S {\nfn op() -> u64 fails { E };\n}\n") == "service S {\n    fn op() -> u64\n        fails { E };\n}\n"
+    assert fmt("pub layer S.Wrap: S needs { S } {\nfn op() -> u64 { 1 }\n}\n") == "pub layer S.Wrap: S\n    needs { S }\n{\n    fn op() -> u64 { 1 }\n}\n"
+}
+
+test "clauses in closure types and fields named needs stay put" {
+    assert fmt("fn h(f: (u64) -> u64 fails { E }) -> u64 { 1 }\n") == "fn h(f: (u64) -> u64 fails { E }) -> u64 { 1 }\n"
+    assert fmt("let s = Sig { needs: [], fails: [] }\n") == "let s = Sig { needs: [], fails: [] }\n"
+    assert fmt("fn k(v: [u64]) fails E { 1 }\n") == "fn k(v: [u64]) fails E { 1 }\n"
+}
+
+test "splitting clauses is stable and passes the token check" {
+    let src = "fn f() needs { S } fails { E } {\n1\n}\n"
+    let once = format(src)
+    assert same_tokens(src, once)
+    assert std.text.from_utf8_lossy(format(once).view_of()) == std.text.from_utf8_lossy(once.view_of())
+    assert !same_tokens("fn f() {\n1\n}\n", "fn f()\n{\n1\n}\n")
 }
