@@ -33,15 +33,39 @@ pub fn area(s: Shape) -> u64 {
 You need Blood installed (built and tested with 0.0.19). See the [Blood README](https://github.com/anomalyco/blood#get-started).
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/devalade/bloodfmt/main/install.sh | sh
+```
+
+The script:
+
+1. fetches the source into `~/.bloodfmt` and builds it with `blood build`,
+2. links the `bloodfmt` command into `~/.local/bin`,
+3. turns on format-on-save for Neovim and Vim, if you have them.
+
+Run the same line again to update. If `~/.local/bin` is not on your `PATH`, the script tells you the line to add.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `BLOODFMT_HOME` | `~/.bloodfmt` | Where the source is kept. |
+| `BLOODFMT_BIN` | `~/.local/bin` | Where the command is linked. |
+| `BLOODFMT_EDITORS` | `1` | Set to `0` to leave your editors alone. |
+
+For example: `curl -fsSL .../install.sh | BLOODFMT_EDITORS=0 sh`.
+
+### By hand
+
+```sh
 git clone https://github.com/devalade/bloodfmt
 cd bloodfmt
 blood build
+ln -s "$PWD/bloodfmt" ~/.local/bin/bloodfmt
 ```
 
-This writes a `bloodfmt` binary into the folder. Put it on your `PATH`, for example:
+### Uninstall
 
 ```sh
-ln -s "$PWD/bloodfmt" ~/.local/bin/bloodfmt
+rm ~/.local/bin/bloodfmt ~/.config/nvim/plugin/bloodfmt.lua ~/.vim/plugin/bloodfmt.vim
+rm -rf ~/.bloodfmt
 ```
 
 ## Use
@@ -66,15 +90,44 @@ Exit status:
 | 1 | `--check` found files that need formatting. |
 | 2 | A file could not be read or written, an option was unknown, or the safety check refused a file. |
 
-### In CI
+## Format on save
+
+### Neovim
+
+The installer copies [`editors/nvim/plugin/bloodfmt.lua`](editors/nvim/plugin/bloodfmt.lua) to `~/.config/nvim/plugin/`, where Neovim loads it by itself. Every `.blood` file is then formatted when you save it.
+
+- `:BloodFmt` formats the current buffer now.
+- `vim.g.bloodfmt_on_save = false` in your config turns format-on-save off.
+
+To set it up by hand, copy that file yourself.
+
+### Vim
+
+The installer copies [`editors/vim/plugin/bloodfmt.vim`](editors/vim/plugin/bloodfmt.vim) to `~/.vim/plugin/`.
+
+- `:BloodFmt` formats the current buffer now.
+- `let g:bloodfmt_on_save = 0` in your `.vimrc` turns format-on-save off.
+
+In both editors, if `bloodfmt` fails on a file (for example, a string that is never closed), the buffer is saved as you wrote it.
+
+### Other editors
+
+`bloodfmt` with no arguments reads source on stdin and writes the result to stdout. Point your editor's "external formatter" setting at the command `bloodfmt` for `.blood` files.
+
+### Git pre-commit hook
+
+This works whatever editor people use. Save it as `.git/hooks/pre-commit` in your project and make it executable:
+
+```sh
+#!/bin/sh
+bloodfmt --check . || { echo "run: bloodfmt ."; exit 1; }
+```
+
+### CI
 
 ```sh
 bloodfmt --check .
 ```
-
-### In an editor
-
-Any editor that can pipe a buffer through a command can use `bloodfmt` with no arguments: it reads stdin and writes stdout.
 
 ## What it changes
 
@@ -135,6 +188,8 @@ blood build
 | `lex.blood` | Splits source into tokens. |
 | `layout.blood` | Indentation and spacing rules, and the safety check. |
 | `main.blood` | The command line. |
+| `install.sh` | The installer. |
+| `editors/` | Format-on-save plugins for Neovim and Vim. |
 | `fmt_tests.blood` | Tests. Each one is an input and the output it must give. |
 
 To change a rule, add a test with the input and the output you want, then make it pass.
