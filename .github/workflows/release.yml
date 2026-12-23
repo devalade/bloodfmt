@@ -1,0 +1,76 @@
+# Builds bloodfmt for each platform and publishes a GitHub release.
+# Runs when a version tag is pushed:  git tag v0.1.0 && git push origin v0.1.0
+name: release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  # The Blood compiler version bloodfmt is built and tested with.
+  BLOOD_VERSION: "0.0.19"
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: macos-15, host: macos-arm64 }
+          - { os: ubuntu-24.04, host: linux-x86_64 }
+          - { os: ubuntu-24.04-arm, host: linux-arm64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Blood
+        run: |
+          curl -fsSLO https://github.com/anomalyco/blood/raw/HEAD/tools/install/install.sh
+          sh install.sh --version "$BLOOD_VERSION"
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+
+      - name: Test
+        run: blood test
+
+      - name: Build
+        run: |
+          # On Linux, build for any CPU of the architecture, not only recent ones.
+          if [ "$RUNNER_OS" = "Linux" ]; then export BLOOD_CPU=generic; fi
+          blood build
+          ./bloodfmt --check .
+          test "$(./bloodfmt --version)" = "bloodfmt ${GITHUB_REF_NAME#v}"
+
+      - name: Package
+        run: |
+          dir="bloodfmt-${{ matrix.host }}"
+          mkdir "$dir"
+          cp bloodfmt LICENSE README.md "$dir/"
+          cp -R editors "$dir/"
+          tar -czf "$dir.tar.gz" "$dir"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bloodfmt-${{ matrix.host }}
+          path: bloodfmt-${{ matrix.host }}.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+
+      - name: Checksums
+        run: sha256sum bloodfmt-*.tar.gz > SHA256SUMS.txt && cat SHA256SUMS.txt
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" bloodfmt-*.tar.gz SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

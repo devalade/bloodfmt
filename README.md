@@ -30,29 +30,41 @@ pub fn area(s: Shape) -> u64 {
 
 ## Install
 
-You need Blood installed (built and tested with 0.0.19). See the [Blood README](https://github.com/anomalyco/blood#get-started).
-
 ```sh
 curl -fsSL https://raw.githubusercontent.com/devalade/bloodfmt/main/install.sh | sh
 ```
 
-The script:
+That is all. You do not need Blood installed to use `bloodfmt`. The script:
 
-1. fetches the source into `~/.bloodfmt` and builds it with `blood build`,
-2. links the `bloodfmt` command into `~/.local/bin`,
+1. downloads the prebuilt command for your machine and checks it against the release's SHA-256 list,
+2. puts it in `~/.bloodfmt` and links `bloodfmt` into `~/.local/bin`,
 3. turns on format-on-save for Neovim and Vim, if you have them.
 
 Run the same line again to update. If `~/.local/bin` is not on your `PATH`, the script tells you the line to add.
 
+Prebuilt downloads exist for:
+
+| Machine | Needs |
+|---|---|
+| macOS on Apple Silicon | macOS 15 or newer |
+| Linux x86-64 | a recent glibc (built on Ubuntu 24.04) |
+| Linux arm64 | a recent glibc (built on Ubuntu 24.04) |
+
+On any other machine, or if the download does not run there, the script builds from source, which needs [Blood](https://github.com/anomalyco/blood#get-started) and git. You can also fetch an archive yourself from the [releases page](https://github.com/devalade/bloodfmt/releases).
+
 | Setting | Default | What it does |
 |---|---|---|
-| `BLOODFMT_HOME` | `~/.bloodfmt` | Where the source is kept. |
+| `BLOODFMT_VERSION` | `latest` | Version to install, for example `0.1.0`. |
+| `BLOODFMT_HOME` | `~/.bloodfmt` | Where bloodfmt is kept. |
 | `BLOODFMT_BIN` | `~/.local/bin` | Where the command is linked. |
 | `BLOODFMT_EDITORS` | `1` | Set to `0` to leave your editors alone. |
+| `BLOODFMT_FROM_SOURCE` | `0` | Set to `1` to build with Blood instead of downloading. |
 
 For example: `curl -fsSL .../install.sh | BLOODFMT_EDITORS=0 sh`.
 
-### By hand
+### By hand, from source
+
+You need Blood installed (built and tested with 0.0.19).
 
 ```sh
 git clone https://github.com/devalade/bloodfmt
@@ -189,10 +201,21 @@ blood build
 | `layout.blood` | Indentation and spacing rules, and the safety check. |
 | `main.blood` | The command line. |
 | `install.sh` | The installer. |
+| `.github/workflows/release.yml` | Builds the prebuilt downloads when a version tag is pushed. |
 | `editors/` | Format-on-save plugins for Neovim and Vim. |
 | `fmt_tests.blood` | Tests. Each one is an input and the output it must give. |
 
 To change a rule, add a test with the input and the output you want, then make it pass.
+
+### Release
+
+Set the same version in `package.blood` and in `VERSION` in `main.blood`, commit, then push a tag:
+
+```sh
+git tag v0.1.0 && git push origin v0.1.0
+```
+
+GitHub Actions tests and builds each platform and publishes the release with its checksums.
 
 ## Status
 

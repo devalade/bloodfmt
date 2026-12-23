@@ -1,5 +1,8 @@
 namespace bloodfmt
 
+/// Keep in step with `version` in package.blood and the release tag.
+const VERSION: str = "0.1.0"
+
 const USAGE: str = "bloodfmt: format Blood source so people can read it
 
 usage: bloodfmt [--check | --stdout] [PATH...]
@@ -9,6 +12,7 @@ usage: bloodfmt [--check | --stdout] [PATH...]
   --check    change nothing; list files that need formatting and exit 1
   --stdout   print the result instead of rewriting the file
   -h --help  show this text
+  -V         show the version (also --version)
 
 Only blanks, indentation and empty lines change. Tokens and line breaks stay.
 "
@@ -38,6 +42,8 @@ pub fn main() -> u8
             job.check = true
         } else if arg == "--stdout" {
             job.stdout = true
+        } else if arg == "-V" || arg == "--version" {
+            return report("bloodfmt $VERSION\n")
         } else if arg == "-h" || arg == "--help" {
             job.help = true
         } else if arg.starts_with("-") && arg != "-" {
